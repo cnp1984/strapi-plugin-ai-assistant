@@ -6,7 +6,7 @@ The plugin reads your content-type schema and fills titles, teasers, rich text (
 
 ## Requirements
 
-- Strapi **5**
+- Strapi **5.13+** (homepage widget and Content Manager side panel)
 - Node **20+**
 - An API key for at least one provider: OpenAI, Anthropic (Claude), or Google Gemini
 
@@ -37,7 +37,7 @@ export default {
 
 Open **Settings → AI Assistant**.
 
-1. Paste an API key for OpenAI, Claude, and/or Gemini (stored encrypted with `ENCRYPTION_KEY` or `APP_KEYS`).
+1. Paste an API key for OpenAI, Claude, and/or Gemini. Keys are stored encrypted with `ENCRYPTION_KEY` or, if that is unset, the first value in `APP_KEYS`. If you rotate that secret, saved keys become unreadable and must be pasted again.
 2. Pick the default provider and model. Editors can override the model per request.
 3. Write a **voice** prompt for your brand. The default is a short generic editorial prompt — replace it with yours.
 4. Enable the content types the assistant may edit, and exclude fields it should leave alone.
@@ -72,13 +72,53 @@ From the Content Manager side panel, **Create with AI** in the menu, or the home
 
 - Generate or rewrite copy for the current entry
 - Write SEO title / description / keywords
-- Draft from a public URL or a `.docx` / `.pdf` / `.txt` file
+- Draft from a public URL or a `.docx` / `.pdf` / `.txt` / `.md` file
 - Improve, shorten, or retitle
 - Generate image alt text
-- Translate into other locales (i18n)
+- Translate into other locales (Internationalization)
 - Create a new draft entry mapped onto your schema
 
 It skips relations, dynamic zones (except a required zone it can seed), passwords, and most custom fields it does not understand. TipTap JSON, Strapi Blocks, and HTML rich text are all supported.
+
+## Document uploads
+
+Word and PDF parsing ship with the plugin. Uploads go to the server as multipart files (not JSON), up to **6 MB**. Extracted text is capped at about 12 000 characters.
+
+| Package | Used for | Installed with the plugin |
+| --- | --- | --- |
+| `mammoth` | Word (`.docx`) text | Yes |
+| `jszip` | Images embedded in `.docx` | Yes |
+| `pdf-parse` | PDF text | Yes |
+| `unpdf` | Images inside PDFs | Yes |
+| `sharp` | Encoding those PDF images as JPEG | Optional — see below |
+
+Notes:
+
+- `.doc` (Word 97–2003) is not supported. Save as `.docx` or PDF.
+- Scanned PDFs with no text layer cannot be read. Copy the text into Brief, or export a text PDF.
+- Google Docs: share with **Anyone with the link**, or **File → Download → .docx / .pdf** and upload the file.
+- If an image field is enabled for the content type, Create with AI / From source uploads the first usable image from the URL or document into the Media Library.
+
+### `sharp` (PDF cover images)
+
+Strapi already depends on `sharp` for the Media Library, so PDF image encoding usually works with no extra install. This plugin lists `sharp` as an optional dependency for package managers that do not hoist Strapi’s copy (for example pnpm).
+
+If Settings → AI Assistant reports that `sharp` is missing, install it on the **Strapi app** (not only this plugin):
+
+```bash
+npm install sharp
+```
+
+Without `sharp`, Word/PDF **text** still works. Cover images from PDFs may be skipped; images from `.docx` (`word/media`) still work.
+
+## Internationalization
+
+Translate requires the Strapi **Internationalization** plugin (bundled with Strapi 5) with at least two locales. Enable i18n on the content type. Translations are saved as drafts; media and dates are copied, not rewritten.
+
+## TipTap and other rich text
+
+- **Markdown** (`richtext`) and **Blocks** work with no extra plugin.
+- **TipTap** (JSON `doc`) is supported when the field’s `customField` looks like TipTap / a rich-text custom field. Install that custom-field plugin in your Strapi app if you use it. Applying a preview also tries to sync the open TipTap editor in the Content Manager.
 
 ## Local development
 
@@ -89,7 +129,7 @@ npm install
 npm run watch:link
 ```
 
-In a Strapi 5 app:
+In a Strapi 5.13+ app:
 
 ```bash
 npx yalc add --link strapi-plugin-ai-assistant
@@ -104,8 +144,8 @@ npm run verify
 
 ## Publish
 
-1. Push this repo to GitHub and add the `repository` / `bugs` fields in `package.json`.
-2. Add a 160×160 (or 250–600 px) PNG/JPG logo.
+1. Push this repo to a public GitHub remote and set `repository` / `bugs` in `package.json`.
+2. Add a 160×160 (or 250–600 px) PNG/JPG logo for the Marketplace form.
 3. `npm login` and `npm publish --access public`.
 4. Submit the npm URL on the [Strapi Marketplace](https://market.strapi.io/) ([guidelines](https://community.strapi.io/help/market-guidelines)).
 
@@ -116,3 +156,4 @@ Open an issue on this repository. Include your Strapi version, the content-type 
 ## License
 
 MIT
+# strapi-plugin-ai-assistant
