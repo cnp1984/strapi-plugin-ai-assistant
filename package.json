@@ -1,0 +1,85 @@
+{
+  "name": "strapi-plugin-ai-assistant",
+  "version": "0.1.0",
+  "description": "Draft, rewrite, translate, and SEO-assist Strapi content with OpenAI, Claude, or Gemini.",
+  "keywords": [
+    "strapi",
+    "plugin",
+    "strapi-plugin",
+    "ai",
+    "openai",
+    "anthropic",
+    "gemini",
+    "seo",
+    "i18n",
+    "content"
+  ],
+  "license": "MIT",
+  "author": "Carlos <carlos@rigi.tech>",
+  "type": "commonjs",
+  "strapi": {
+    "name": "ai-assistant",
+    "displayName": "AI Assistant",
+    "description": "Draft, rewrite, translate, and SEO-assist Strapi content with OpenAI, Claude, or Gemini.",
+    "kind": "plugin"
+  },
+  "exports": {
+    "./package.json": "./package.json",
+    "./strapi-admin": {
+      "source": "./admin/src/index.js",
+      "import": "./dist/admin/index.mjs",
+      "require": "./dist/admin/index.js",
+      "default": "./dist/admin/index.js"
+    },
+    "./strapi-server": {
+      "source": "./server/src/index.js",
+      "import": "./dist/server/index.mjs",
+      "require": "./dist/server/index.js",
+      "default": "./dist/server/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "strapi-plugin build",
+    "watch": "strapi-plugin watch",
+    "watch:link": "strapi-plugin watch:link",
+    "verify": "strapi-plugin verify",
+    "prepublishOnly": "npm run build && npm run verify"
+  },
+  "dependencies": {
+    "jszip": "^3.10.1",
+    "mammoth": "^1.9.1",
+    "pdf-parse": "^1.1.1",
+    "unpdf": "^1.8.1"
+  },
+  "devDependencies": {
+    "@strapi/design-system": "^2.0.0",
+    "@strapi/icons": "^2.0.0",
+    "@strapi/sdk-plugin": "^6.0.0",
+    "@strapi/strapi": "^5.0.0",
+    "prettier": "^3.0.0",
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0",
+    "react-intl": "^6.0.0",
+    "react-router-dom": "^6.0.0",
+    "styled-components": "^6.0.0"
+  },
+  "peerDependencies": {
+    "@strapi/design-system": "^2.0.0",
+    "@strapi/icons": "^2.0.0",
+    "@strapi/strapi": "^5.0.0",
+    "react": "^18.0.0",
+    "react-dom": "^18.0.0",
+    "react-router-dom": "^6.0.0",
+    "styled-components": "^6.0.0"
+  },
+  "engines": {
+    "node": ">=20.0.0 <=24.x.x",
+    "npm": ">=6.0.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
