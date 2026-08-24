@@ -21,7 +21,7 @@ const {
  } = providers;
 
 const DEFAULT_VOICE = `You are an editorial assistant.
-Write in clear, professional English.
+Write in clear, professional language.
 Do not use hype, buzzwords, or exclamation marks.
 Do not invent specs, certifications, customers, partners, dates, or claims.
 Use figures and proper names only if they appear in the source or editor notes.

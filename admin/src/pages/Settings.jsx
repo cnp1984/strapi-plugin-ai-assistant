@@ -348,7 +348,8 @@ export default function SettingsPage() {
                 <Typography variant="delta">Brand voice</Typography>
                 <Typography variant="pi" textColor="neutral600">
                   This prompt is sent with every generation. Keep it factual and
-                  specific to the site.
+                  specific to the site. Editors pick the output language in the
+                  side panel; that choice overrides any language written here.
                 </Typography>
                 <Field.Root name="ai-voice">
                   <Field.Label>System prompt</Field.Label>

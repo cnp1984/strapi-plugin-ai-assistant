@@ -111,32 +111,206 @@ function slugify(text) {
     .slice(0, 80);
 }
 
+function cssEscape(value) {
+  const text = String(value || '');
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(text);
+  }
+  return text.replace(/["\\]/g, '\\$&');
+}
+
+function ancestorFieldIds(node) {
+  const ids = [];
+  let el = node;
+  for (let depth = 0; depth < 14 && el; depth += 1) {
+    if (el.getAttribute) {
+      for (const attr of ['data-name', 'name', 'data-field-name', 'data-strapi-field', 'id']) {
+        const value = el.getAttribute(attr);
+        if (value) ids.push(value);
+      }
+    }
+    const labelled = el.querySelector?.(':scope > label, :scope legend');
+    if (labelled?.textContent) ids.push(labelled.textContent.trim());
+    el = el.parentElement;
+  }
+  return ids;
+}
+
+function normalizeName(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/\(default\)/g, '')
+    .replace(/[^a-z0-9]+/g, '');
+}
+
+function matchesField(ids, fieldName) {
+  if (!fieldName) return false;
+  const wanted = [fieldName, String(fieldName).split('.').pop()]
+    .filter(Boolean)
+    .map(normalizeName);
+  const list = Array.isArray(ids) ? ids : [ids];
+  return list.some((id) => {
+    const current = normalizeName(id);
+    return wanted.some(
+      (name) => current === name || current.endsWith(name) || name.endsWith(current),
+    );
+  });
+}
+
+function setEditorContent(editor, doc) {
+  if (!editor?.commands?.setContent) return false;
+  try {
+    editor.commands.setContent(doc, { emitUpdate: true });
+    return true;
+  } catch {
+    try {
+      editor.commands.setContent(doc);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function editorFromNode(node) {
+  if (node?.editor?.commands?.setContent) return node.editor;
+  if (node?.parentElement?.editor?.commands?.setContent) {
+    return node.parentElement.editor;
+  }
+  return null;
+}
+
+function proseMirrorNodes() {
+  if (typeof document === 'undefined') return [];
+  return [
+    ...document.querySelectorAll(
+      '.tiptap.ProseMirror, .ProseMirror, .tiptap [contenteditable="true"], [contenteditable="true"].ProseMirror',
+    ),
+  ];
+}
+
+function isEmptyEditor(editor) {
+  try {
+    return !String(editor.getText?.() || '').trim();
+  } catch {
+    return true;
+  }
+}
+
 export function syncTiptapEditor(fieldName, value) {
-  if (typeof document === 'undefined') return;
   const doc = asTiptapDoc(value);
   if (!doc) return;
-
-  const nodes = [
-    ...document.querySelectorAll('.tiptap.ProseMirror, .ProseMirror'),
-  ];
+  const nodes = proseMirrorNodes();
   const named = nodes.filter((node) => {
-    if (!node.editor?.commands?.setContent) return false;
-    const wrap = node.closest('[data-name], [name], [id]');
-    const id = wrap?.getAttribute('data-name') || wrap?.getAttribute('name') || wrap?.id || '';
-    return id === fieldName || id.endsWith(`.${fieldName}`);
+    const editor = editorFromNode(node);
+    if (!editor) return false;
+    return matchesField(ancestorFieldIds(node), fieldName);
   });
-  const editors = named.length
-    ? named.map((node) => node.editor)
-    : nodes.filter((node) => node.editor).length === 1
-      ? [nodes.find((node) => node.editor).editor]
+  const targets = named.length
+    ? named
+    : nodes.filter((node) => editorFromNode(node)).length === 1
+      ? nodes.filter((node) => editorFromNode(node))
       : [];
+  for (const node of targets) {
+    setEditorContent(editorFromNode(node), doc);
+  }
+}
 
-  for (const editor of editors) {
-    try {
-      editor.commands.setContent(doc, { emitUpdate: true });
-    } catch {
-      editor.commands.setContent(doc);
+export function syncAppliedFields(entries = []) {
+  const rich = [];
+  for (const [path, value] of entries) {
+    if (!path || value == null || value === '') continue;
+    const doc = asTiptapDoc(value);
+    if (doc) rich.push({ path, doc });
+    else syncTextInput(path, value);
+  }
+
+  const nodes = proseMirrorNodes();
+  const used = new Set();
+  for (const item of rich) {
+    const match = nodes.find((node) => {
+      if (used.has(node)) return false;
+      if (!editorFromNode(node)) return false;
+      return matchesField(ancestorFieldIds(node), item.path);
+    });
+    if (match) {
+      setEditorContent(editorFromNode(match), item.doc);
+      used.add(match);
+      item.applied = true;
     }
+  }
+
+  const leftover = rich.filter((item) => !item.applied);
+  const free = nodes.filter((node) => !used.has(node) && editorFromNode(node));
+  leftover.forEach((item, index) => {
+    const node =
+      free.filter((candidate) => isEmptyEditor(editorFromNode(candidate)))[index] ||
+      free[index];
+    if (!node) return;
+    setEditorContent(editorFromNode(node), item.doc);
+    used.add(node);
+  });
+}
+
+function setNativeValue(element, value) {
+  const proto = Object.getPrototypeOf(element);
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter) setter.call(element, value);
+  else element.value = value;
+  element.dispatchEvent(new Event('input', { bubbles: true }));
+  element.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function syncTextInput(path, value) {
+  if (typeof document === 'undefined') return;
+  if (typeof value !== 'string' && typeof value !== 'number') return;
+  const text = String(value);
+  const escaped = cssEscape(path);
+  const last = cssEscape(String(path).split('.').pop());
+  const selectors = [
+    `input[name="${escaped}"]`,
+    `textarea[name="${escaped}"]`,
+    `[name="${escaped}"] input`,
+    `[name="${escaped}"] textarea`,
+    `[data-name="${escaped}"] input`,
+    `[data-name="${escaped}"] textarea`,
+    `input[name="${last}"]`,
+    `textarea[name="${last}"]`,
+  ];
+  const seen = new Set();
+  for (const selector of selectors) {
+    let nodes = [];
+    try {
+      nodes = [...document.querySelectorAll(selector)];
+    } catch {
+      continue;
+    }
+    for (const node of nodes) {
+      if (seen.has(node) || node.disabled) continue;
+      seen.add(node);
+      if (node.value === text) continue;
+      setNativeValue(node, text);
+    }
+  }
+}
+
+function notifyChange(onChange, name, value) {
+  if (typeof onChange !== 'function' || !name) return;
+  try {
+    onChange({
+      target: {
+        name,
+        value,
+        type: value && typeof value === 'object' ? 'json' : 'string',
+      },
+    });
+  } catch {
+    /* some form handlers only accept (name, value) */
+  }
+  try {
+    onChange(name, value);
+  } catch {
+    /* some form handlers only accept an event */
   }
 }
 
@@ -150,16 +324,16 @@ function applyMany(values, onChange, entries) {
     roots.add(root);
   }
   for (const root of roots) {
-    onChange(root, nextValues[root]);
+    notifyChange(onChange, root, nextValues[root]);
   }
   for (const [path, value] of entries) {
     if (!path || value == null || value === '') continue;
-    if (path.includes('.')) onChange(path, value);
+    if (path.includes('.')) notifyChange(onChange, path, value);
   }
   return nextValues;
 }
 
-function markdownToTiptapJson(markdown) {
+function markdownToTiptapDoc(markdown) {
   const content = [];
   for (const line of String(markdown || '').split('\n')) {
     if (!line.trim()) continue;
@@ -177,25 +351,32 @@ function markdownToTiptapJson(markdown) {
       content: [{ type: 'text', text: line.trim() }],
     });
   }
-  return JSON.stringify({
+  return {
     type: 'doc',
     content: content.length ? content : [{ type: 'paragraph' }],
-  });
+  };
 }
 
 function encodeClientValue(field, value) {
   if (field?.kind !== 'richtext') return value;
-  if (typeof value === 'string' && !value.trim().startsWith('{')) {
-    return markdownToTiptapJson(value);
+  if (field.type === 'richtext' && !field.customField) {
+    return typeof value === 'string' ? value : '';
   }
-  return typeof value === 'string' ? value : JSON.stringify(value);
+  if (field.type === 'blocks') {
+    return typeof value === 'string' ? value : '';
+  }
+  const doc =
+    asTiptapDoc(value) ||
+    (typeof value === 'string' ? markdownToTiptapDoc(value) : null);
+  if (!doc) return typeof value === 'string' ? value : '';
+  return JSON.stringify(doc);
 }
 
 export function applyResult(action, result, values, onChange, _mapping, fields = []) {
-  if (!result || typeof onChange !== 'function') return values;
+  if (!result || typeof onChange !== 'function') return { values, entries: [] };
 
   const setField = (name, value) => {
-    onChange(name, value);
+    notifyChange(onChange, name, value);
   };
 
   const applyAlt = () => {
@@ -212,7 +393,7 @@ export function applyResult(action, result, values, onChange, _mapping, fields =
 
   if (action === 'alt') {
     applyAlt();
-    return;
+    return { values, entries: [] };
   }
 
   const generated = result.fields || {};
@@ -256,6 +437,7 @@ export function applyResult(action, result, values, onChange, _mapping, fields =
   }
 
   const nextValues = applyMany(values, onChange, entries);
+  syncAppliedFields(entries);
   for (const [path, encoded] of richtextPaths) {
     syncTiptapEditor(path.split('.').pop(), encoded);
   }
@@ -264,7 +446,7 @@ export function applyResult(action, result, values, onChange, _mapping, fields =
     applyAlt();
   }
 
-  return nextValues;
+  return { values: nextValues, entries };
 }
 
 function previewValue(value) {

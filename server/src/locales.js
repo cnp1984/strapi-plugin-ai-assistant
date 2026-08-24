@@ -31,8 +31,19 @@ function copySharedFields(strapi, contentType, entry) {
   }
 }
 
+function resolveLocale(locales, code) {
+  const list = Array.isArray(locales) ? locales : [];
+  const wanted = String(code || '').trim();
+  if (wanted) {
+    const match = list.find((item) => item.code === wanted);
+    if (match) return match;
+  }
+  return list.find((item) => item.isDefault) || list[0] || null;
+}
+
 export default {
   listLocales,
   isLocalizedType,
   copySharedFields,
+  resolveLocale,
 };

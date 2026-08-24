@@ -6,6 +6,7 @@ import pathsMod from '../paths';
 import tiptap from '../tiptap';
 import providers from '../providers';
 import sourceImage from '../source-image';
+import localesMod from '../locales';
 
 const {  flattenContent, imagesFromValues, textAt  } = extract;
 const {  extractUploaded  } = extractDocument;
@@ -20,6 +21,7 @@ const {  getByPath  } = pathsMod;
 const {  tiptapToText  } = tiptap;
 const {  resolveModel  } = providers;
 const {  attachSourceImages, includedImageFields  } = sourceImage;
+const {  resolveLocale  } = localesMod;
 
 const ACTIONS = [
   'all',
@@ -34,13 +36,22 @@ const ACTIONS = [
 ];
 
 const DEFAULT_VOICE = `You are an editorial assistant.
-Write in clear, professional English.
+Write in clear, professional language.
 Do not use hype, buzzwords, or exclamation marks.
 Do not invent specs, certifications, customers, or claims.
 Return JSON only.`;
 
 function asString(value) {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function languageRule(language) {
+  if (!language?.name && !language?.code) {
+    return 'Write in the language of the source text or the editor notes. Do not switch to English unless that is the source language.';
+  }
+  const label = language.name || language.code;
+  const code = language.code ? ` (${language.code})` : '';
+  return `Write ALL generated fields in ${label}${code}. Do not use English unless ${label} is English. This language rule overrides any language mentioned in the voice or style instructions.`;
 }
 
 function primaryGeneratedTitle(result, fields) {
@@ -102,7 +113,7 @@ function collectGeneratedFields(raw, fields) {
   return out;
 }
 
-function buildPrompt(action, { brief, values, source, voice, fields, fidelity, sourceLocale, targetLocale, targetLanguage }) {
+function buildPrompt(action, { brief, values, source, voice, fields, fidelity, sourceLocale, targetLocale, targetLanguage, language }) {
   const images = imagesFromValues(values);
   const imageJson = JSON.stringify(images, null, 2);
   const tone = voice || DEFAULT_VOICE;
@@ -112,6 +123,7 @@ function buildPrompt(action, { brief, values, source, voice, fields, fidelity, s
   const mode = ['strict', 'proofread', 'rewrite'].includes(fidelity)
     ? fidelity
     : 'rewrite';
+  const inLanguage = languageRule(language);
 
   const jsonRule = `Return a JSON object whose keys are exactly those field paths.
 Richtext fields must be markdown (## / ###, paragraphs, lists).
@@ -124,12 +136,14 @@ Do not output fields that were not listed.`;
       fields.find((field) => field.kind === 'text')?.path || '';
     return {
       system: `${tone}
+${inLanguage}
 Write concise image alt text.
 JSON: { "items": [ { "id": number, "alternativeText": string } ] }
 - one sentence, max 125 characters
 - describe the image, no "image of"
 - use the filename and page context`,
       user: `Page title: ${title ? textAt(values, title) || '(none)' : '(none)'}
+Output language: ${language?.name || language?.code || 'match the source'}
 Editor notes: ${brief || '(none)'}
 Images:
 ${imageJson}`,
@@ -139,10 +153,12 @@ ${imageJson}`,
   if (action === 'seo') {
     return {
       system: `${tone}
+${inLanguage}
 Generate on-page SEO fields for this content type.
 ${jsonRule}
 ${schema}`,
       user: `Editor notes: ${brief || '(none)'}
+Output language: ${language?.name || language?.code || 'match the source'}
 Current values:
 ${current || '(empty)'}
 Page content:
@@ -205,10 +221,12 @@ Map the document into the listed fields.
 
   return {
     system: `${tone}
+${inLanguage}
 ${instruction}
 ${jsonRule}
 ${schema}`,
     user: `Editor notes: ${brief || '(none)'}
+Output language: ${language?.name || language?.code || 'match the source'}
 Current values:
 ${current || '(empty)'}
 Images:
@@ -287,6 +305,7 @@ export default ({ strapi }) => ({
     sourceLocale,
     targetLocale,
     targetLanguage,
+    locale: requestedLocale,
   }) {
     if (!ACTIONS.includes(action)) {
       const error = new Error(`Unknown action: ${action}`);
@@ -346,6 +365,8 @@ export default ({ strapi }) => ({
       throw error;
     }
 
+    const language = resolveLocale(settings.locales, requestedLocale);
+
     const prompt = buildPrompt(action, {
       brief: asString(brief),
       values,
@@ -356,6 +377,7 @@ export default ({ strapi }) => ({
       sourceLocale,
       targetLocale,
       targetLanguage,
+      language,
     });
     const raw = await strapi
       .plugin('ai-assistant')
@@ -407,6 +429,8 @@ export default ({ strapi }) => ({
       uid: typeConfig?.uid || resolvedUid || null,
       fields: [...fields, ...mediaFields],
       fidelity,
+      locale: language?.code || null,
+      language: language?.name || null,
       source,
       result,
     };

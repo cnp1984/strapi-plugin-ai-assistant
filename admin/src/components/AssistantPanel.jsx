@@ -11,13 +11,16 @@ import {
 } from '@strapi/design-system';
 import {
   unstable_useContentManagerContext as useContentManagerContext,
+  unstable_useDocument,
   useFetchClient,
   useNotification,
+  useQueryParams,
 } from '@strapi/strapi/admin';
 import { useEffect, useMemo, useState } from 'react';
 
 import { PLUGIN_ID } from '../pluginId';
 import { FullWidthFields } from './FullWidthFields';
+import { LocaleSelect } from './LocaleSelect';
 import { ModelSelect } from './ModelSelect';
 import { SourceFields } from './SourceFields';
 import {
@@ -25,9 +28,11 @@ import {
   capabilities,
   mediaPreviews,
   previewLines,
+  syncAppliedFields,
   typeConfig,
 } from '../utils/fields';
 import { withDocument } from '../utils/document';
+import { pickLocaleCode } from '../utils/locales';
 import {
   parseChoice,
   rememberChoice,
@@ -57,10 +62,26 @@ function inputValue(event) {
 
 function localeFromLocation() {
   try {
-    return new URLSearchParams(window.location.search).get('locale') || '';
+    const params = new URLSearchParams(window.location.search);
+    return (
+      params.get('plugins[i18n][locale]') ||
+      params.get('locale') ||
+      ''
+    );
   } catch {
     return '';
   }
+}
+
+/** Same shape useDoc sends to getDocument, so refetch updates the locale switcher. */
+function documentParams(query) {
+  if (!query || typeof query !== 'object') return query;
+  const fromPlugins = Object.values(query.plugins || {}).reduce((acc, current) => {
+    if (current && typeof current === 'object') Object.assign(acc, current);
+    return acc;
+  }, {});
+  const { plugins: _plugins, ...rest } = query;
+  return { ...rest, ...fromPlugins };
 }
 
 function AssistantBody({ model, documentId, locale: localeProp }) {
@@ -70,6 +91,18 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
   const notification = useNotification();
   const toggleNotification =
     notification?.toggleNotification || notification;
+  const [{ query }] = useQueryParams();
+  const docParams = useMemo(() => documentParams(query), [query]);
+  const sourceDocumentId = documentId || ctx.id;
+  const { refetch } = unstable_useDocument(
+    {
+      documentId: sourceDocumentId,
+      model,
+      collectionType: ctx.collectionType,
+      params: docParams,
+    },
+    { skip: !sourceDocumentId || ctx.isCreatingEntry },
+  );
 
   const values = form?.values || {};
   const [brief, setBrief] = useState('');
@@ -81,6 +114,9 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(null);
   const [targetLocale, setTargetLocale] = useState('');
+  const [generateLocale, setGenerateLocale] = useState(() =>
+    pickLocaleCode(getSettingsCache()?.locales || []),
+  );
   const [choice, setChoice] = useState(() => resolveChoice(getSettingsCache()));
 
   useEffect(() => {
@@ -107,11 +143,16 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
   const locales = settings?.locales || [];
   const currentLocale =
     localeProp ||
+    values?.locale ||
     localeFromLocation() ||
     locales.find((item) => item.isDefault)?.code ||
     '';
   const otherLocales = locales.filter((item) => item.code !== currentLocale);
-  const entryId = documentId || ctx.id;
+  const entryId =
+    documentId ||
+    values?.documentId ||
+    ctx.document?.documentId ||
+    ctx.id;
   const canTranslate = Boolean(
     type?.localized && entryId && otherLocales.length && !ctx.isCreatingEntry,
   );
@@ -124,6 +165,10 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
       return otherLocales[0]?.code || '';
     });
   }, [currentLocale, otherLocales.map((item) => item.code).join(',')]);
+
+  useEffect(() => {
+    setGenerateLocale((current) => pickLocaleCode(locales, current));
+  }, [locales.map((item) => item.code).join(',')]);
 
   const { provider: llmProvider, model: llmModel } = parseChoice(choice);
   const ready = Boolean(llmProvider);
@@ -150,6 +195,7 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
             fidelity,
             provider: llmProvider,
             model: llmModel,
+            locale: generateLocale || pickLocaleCode(locales),
           },
           file,
         ),
@@ -179,7 +225,7 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
       return;
     }
 
-    const nextValues = applyResult(
+    const applied = applyResult(
       preview.action,
       preview.result,
       values,
@@ -187,9 +233,19 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
       null,
       preview.fields || type?.fields || [],
     );
+    const nextValues = applied?.values;
+    const entries = applied?.entries || [];
 
     if (typeof setValues === 'function' && nextValues) {
       setValues(nextValues);
+    }
+
+    const replay = () => syncAppliedFields(entries);
+    replay();
+    if (typeof window !== 'undefined') {
+      window.requestAnimationFrame(replay);
+      window.setTimeout(replay, 50);
+      window.setTimeout(replay, 200);
     }
 
     if (preview.result.items?.length) {
@@ -214,12 +270,12 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
     setPreview(null);
   };
 
-  const translate = async (targets) => {
+  const translate = async (targets, actionId = 'translate') => {
     if (!entryId) {
       notify(toggleNotification, 'warning', 'Save this entry first, then translate it.');
       return;
     }
-    setLoadingAction('translate');
+    setLoadingAction(actionId);
     setError('');
     try {
       const response = await post(`/${PLUGIN_ID}/translate`, {
@@ -238,12 +294,17 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
       const names = (payload.locales || [])
         .map((item) => item.name || item.code)
         .join(', ');
+      try {
+        await refetch();
+      } catch {
+        // Locale switcher may stay stale until the editor is reopened.
+      }
       notify(
         toggleNotification,
         'success',
         names
-          ? `Translated to ${names} (drafts). Open them from the locale switcher.`
-          : 'Translation saved as drafts.',
+          ? `Translated to ${names} (drafts of this entry). Open them from the locale switcher.`
+          : 'Translation saved as linked drafts.',
       );
     } catch (err) {
       const message =
@@ -265,6 +326,13 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
         settings={settings}
         value={choice}
         onChange={onChoice}
+        disabled={busy}
+      />
+
+      <LocaleSelect
+        locales={locales}
+        value={generateLocale}
+        onChange={setGenerateLocale}
         disabled={busy}
       />
 
@@ -323,7 +391,8 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
           </Typography>
           <Typography variant="pi" textColor="neutral600">
             Uses the current form, including unsaved edits. Other locales are
-            saved as drafts. Media and dates are copied, not rewritten.
+            saved as drafts of this same entry, linked as translations. Media
+            and dates are copied, not rewritten.
           </Typography>
           <Flex wrap="wrap" gap={2} alignItems="flex-end">
             {otherLocales.length > 1 && (
@@ -352,6 +421,7 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
                   otherLocales.length === 1
                     ? [otherLocales[0].code]
                     : [targetLocale],
+                  'translate',
                 )
               }
             >
@@ -364,8 +434,8 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
                 size="S"
                 variant="tertiary"
                 disabled={!ready || busy}
-                loading={loadingAction === 'translate'}
-                onClick={() => translate(['*'])}
+                loading={loadingAction === 'translate-all'}
+                onClick={() => translate(['*'], 'translate-all')}
               >
                 Translate to all
               </Button>
@@ -390,6 +460,7 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
           <Flex direction="column" alignItems="stretch" gap={2}>
             <Typography variant="sigma" textColor="neutral600">
               Preview · {preview.action}
+              {preview.language ? ` · ${preview.language}` : ''}
               {preview.model ? ` · ${preview.model}` : ''}
             </Typography>
             {previewLines(
@@ -457,7 +528,7 @@ export function AssistantPanel(props) {
     content: (
       <AssistantBody
         model={props.model}
-        documentId={props.documentId}
+        documentId={props.documentId || props.document?.documentId}
         locale={props.document?.locale}
       />
     ),

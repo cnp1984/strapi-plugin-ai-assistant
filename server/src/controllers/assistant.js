@@ -27,7 +27,7 @@ export default ({ strapi }) => ({
   },
 
   async create(ctx) {
-    const { uid, kind, brief, sourceUrl, document, fidelity, provider, model } =
+    const { uid, kind, brief, sourceUrl, document, fidelity, provider, model, locale } =
       parseAssistantBody(ctx);
     try {
       ctx.body = await strapi.plugin('ai-assistant').service('create').run({
@@ -39,6 +39,7 @@ export default ({ strapi }) => ({
         fidelity,
         provider,
         model,
+        locale,
       });
     } catch (error) {
       strapi.log.error('[ai-assistant] create failed', error);
@@ -76,6 +77,7 @@ export default ({ strapi }) => ({
       uid,
       document,
       fidelity,
+      locale,
     } = parseAssistantBody(ctx);
     try {
       const generated = await strapi.plugin('ai-assistant').service('generate').run({
@@ -88,6 +90,7 @@ export default ({ strapi }) => ({
         values: values && typeof values === 'object' ? values : {},
         provider,
         model,
+        locale,
       });
       ctx.body = {
         ...generated,

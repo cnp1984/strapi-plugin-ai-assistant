@@ -1,6 +1,7 @@
 import contentTypes from '../content-types';
 import pathsMod from '../paths';
 import sourceImage from '../source-image';
+import localesMod from '../locales';
 
 const { 
   buildCreateData,
@@ -12,6 +13,7 @@ const {
  } = contentTypes;
 const {  assignPath  } = pathsMod;
 const {  publicSource  } = sourceImage;
+const {  isLocalizedType, resolveLocale  } = localesMod;
 
 function asString(value) {
   return typeof value === 'string' ? value.trim() : '';
@@ -43,6 +45,12 @@ function looksLikeUrl(value) {
   }
 }
 
+function editorPath(uid, documentId, locale) {
+  const base = `/content-manager/collection-types/${uid}/${documentId}`;
+  if (!locale) return base;
+  return `${base}?plugins[i18n][locale]=${encodeURIComponent(locale)}`;
+}
+
 export default ({ strapi }) => ({
   async uniqueSlug(uid, field, title, locale) {
     const name = String(field || 'slug').split('.').pop();
@@ -60,7 +68,7 @@ export default ({ strapi }) => ({
     return `${base}-${Date.now()}`;
   },
 
-  async run({ uid, kind, brief, sourceUrl, document, fidelity, provider, model }) {
+  async run({ uid, kind, brief, sourceUrl, document, fidelity, provider, model, locale: requestedLocale }) {
     const settings = await strapi.plugin('ai-assistant').service('settings').read();
     const resolved = resolveUid(uid || kind, settings.contentTypes);
     const typeConfig = settings.contentTypes.find((item) => item.uid === resolved);
@@ -83,6 +91,13 @@ export default ({ strapi }) => ({
       throw fail('Add a title, a short brief, a public URL, or a document.');
     }
 
+    const contentType = strapi.contentTypes[typeConfig.uid];
+    const language = resolveLocale(settings.locales, requestedLocale);
+    const locale =
+      isLocalizedType(strapi, contentType) && language?.code
+        ? language.code
+        : undefined;
+
     const seed = {};
     const titleField = (typeConfig.fields || []).find(
       (field) => field.included && field.kind === 'text',
@@ -101,14 +116,15 @@ export default ({ strapi }) => ({
       values: seed,
       provider,
       model,
+      locale: language?.code || requestedLocale,
     });
 
     const result = generated.result || {};
     const title = primaryTitle(typeConfig, result, notes) || typeConfig.label;
     const teaser = primaryTeaser(typeConfig, result, title);
-    const slugField = slugPath(strapi.contentTypes[typeConfig.uid] || {});
+    const slugField = slugPath(contentType || {});
     const slug = slugField
-      ? await this.uniqueSlug(typeConfig.uid, slugField, title)
+      ? await this.uniqueSlug(typeConfig.uid, slugField, title, locale)
       : undefined;
 
     const data = buildCreateData(strapi, typeConfig, result, {
@@ -131,6 +147,7 @@ export default ({ strapi }) => ({
     const created = await strapi.documents(typeConfig.uid).create({
       data,
       status: 'draft',
+      ...(locale ? { locale } : {}),
     });
 
     if (!created?.documentId) {
@@ -140,7 +157,8 @@ export default ({ strapi }) => ({
     return {
       uid: typeConfig.uid,
       documentId: created.documentId,
-      path: `/content-manager/collection-types/${typeConfig.uid}/${created.documentId}`,
+      locale: locale || created.locale || null,
+      path: editorPath(typeConfig.uid, created.documentId, locale),
       title,
       imagePaths,
       source: publicSource(generated.source || null),

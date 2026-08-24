@@ -14,6 +14,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { PLUGIN_ID } from '../pluginId';
 import { withDocument } from '../utils/document';
+import { pickLocaleCode } from '../utils/locales';
 import {
   parseChoice,
   rememberChoice,
@@ -21,6 +22,7 @@ import {
 } from '../utils/models';
 import { setSettingsCache } from '../utils/settingsCache';
 import { FullWidthFields } from './FullWidthFields';
+import { LocaleSelect } from './LocaleSelect';
 import { ModelSelect } from './ModelSelect';
 import { SourceFields } from './SourceFields';
 
@@ -51,6 +53,7 @@ export function CreateForm({ compact = false }) {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [choice, setChoice] = useState('');
+  const [locale, setLocale] = useState('');
   const [settings, setSettings] = useState(null);
 
   useEffect(() => {
@@ -59,6 +62,7 @@ export function CreateForm({ compact = false }) {
         const data = setSettingsCache(response.data || response);
         setSettings(data);
         setChoice(resolveChoice(data));
+        setLocale((current) => pickLocaleCode(data.locales || [], current));
         const items = (data.contentTypes || []).filter(
           (item) => item.enabled && item.kind === 'collectionType',
         );
@@ -100,6 +104,7 @@ export function CreateForm({ compact = false }) {
             fidelity,
             provider,
             model,
+            locale: pickLocaleCode(settings?.locales || [], locale),
           },
           file,
         ),
@@ -166,6 +171,13 @@ export function CreateForm({ compact = false }) {
             settings={settings}
             value={choice}
             onChange={onChoice}
+            disabled={loading}
+          />
+
+          <LocaleSelect
+            locales={settings?.locales || []}
+            value={locale}
+            onChange={setLocale}
             disabled={loading}
           />
 

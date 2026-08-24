@@ -70,7 +70,7 @@ Super Admin already has both.
 
 From the Content Manager side panel, **Create with AI** in the menu, or the homepage widget:
 
-- Generate or rewrite copy for the current entry
+- Generate or rewrite copy for the current entry, in a locale you pick
 - Write SEO title / description / keywords
 - Draft from a public URL or a `.docx` / `.pdf` / `.txt` / `.md` file
 - Improve, shorten, or retitle
@@ -115,10 +115,12 @@ Without `sharp`, Word/PDF **text** still works. Cover images from PDFs may be sk
 
 Translate requires the Strapi **Internationalization** plugin (bundled with Strapi 5) with at least two locales. Enable i18n on the content type. Translations are saved as drafts; media and dates are copied, not rewritten.
 
+Generation uses a **Generate in** locale picker (the default locale is selected first). The model is instructed to write in that language, including Create with AI drafts.
+
 ## TipTap and other rich text
 
 - **Markdown** (`richtext`) and **Blocks** work with no extra plugin.
-- **TipTap** (JSON `doc`) is supported when the field’s `customField` looks like TipTap / a rich-text custom field. Install that custom-field plugin in your Strapi app if you use it. Applying a preview also tries to sync the open TipTap editor in the Content Manager.
+- **TipTap** (JSON `doc`) is supported when the field’s `customField` looks like TipTap / a rich-text custom field. Install that custom-field plugin in your Strapi app if you use it. Applying a preview syncs TipTap editors and the other edit-view fields (including components in the right sidebar) from the form state.
 
 ## Local development
 
@@ -144,7 +146,7 @@ npm run verify
 
 ## Publish
 
-1. Add a 160×160 (or 250–600 px) PNG/JPG logo for the Marketplace form.
+1. Upload `logo.png` (512×512) on the Marketplace form.
 2. `npm login` and `npm publish --access public`.
 3. Submit the npm URL on the [Strapi Marketplace](https://market.strapi.io/) ([guidelines](https://community.strapi.io/help/market-guidelines)).
 

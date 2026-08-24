@@ -2,16 +2,29 @@ import contentTypes from '../content-types';
 import pathsMod from '../paths';
 import locales from '../locales';
 
-const { 
+const {
   buildCreateData,
   encodeFieldValue,
   fieldsForAction,
   primaryTitle,
   resolveUid,
   slugPath,
- } = contentTypes;
-const {  assignPath, getByPath  } = pathsMod;
-const {  copySharedFields, isLocalizedType, listLocales  } = locales;
+} = contentTypes;
+const { assignPath, getByPath } = pathsMod;
+const { copySharedFields, isLocalizedType, listLocales } = locales;
+
+const META_KEYS = new Set([
+  'id',
+  'documentId',
+  'locale',
+  'localizations',
+  'createdAt',
+  'updatedAt',
+  'publishedAt',
+  'createdBy',
+  'updatedBy',
+  'status',
+]);
 
 function fail(message, status = 400) {
   const error = new Error(message);
@@ -20,7 +33,9 @@ function fail(message, status = 400) {
 }
 
 function asString(value) {
-  return typeof value === 'string' ? value.trim() : '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  return '';
 }
 
 function mediaId(value) {
@@ -38,8 +53,97 @@ function hasTranslatableText(values, fields) {
   });
 }
 
+function sanitizeLocaleData(data) {
+  const out = {};
+  for (const [key, value] of Object.entries(data || {})) {
+    if (META_KEYS.has(key)) continue;
+    out[key] = value;
+  }
+  return out;
+}
+
+function editorPath(uid, documentId, locale) {
+  const base = `/content-manager/collection-types/${uid}/${documentId}`;
+  if (!locale) return base;
+  return `${base}?plugins[i18n][locale]=${encodeURIComponent(locale)}`;
+}
+
+async function resolveDocumentId(strapi, uid, raw) {
+  const value = asString(raw);
+  if (!value) return '';
+
+  const byDocumentId = await strapi.db.query(uid).findOne({
+    where: { documentId: value },
+    select: ['id', 'documentId'],
+  });
+  if (byDocumentId?.documentId) return byDocumentId.documentId;
+
+  if (/^\d+$/.test(value)) {
+    const byId = await strapi.db.query(uid).findOne({
+      where: { id: Number(value) },
+      select: ['id', 'documentId'],
+    });
+    if (byId?.documentId) return byId.documentId;
+  }
+
+  return '';
+}
+
+/**
+ * Strapi 5 `documents().update()` creates a missing locale by inserting a row,
+ * but `documentId` is non-writable so the validator strips it and the DB
+ * default mints a new document. Pin the row back onto the source document.
+ */
+async function saveLinkedLocale(strapi, uid, documentId, locale, data) {
+  const saved = await strapi.documents(uid).update({
+    documentId,
+    locale,
+    status: 'draft',
+    data: sanitizeLocaleData(data),
+  });
+
+  if (!saved?.id) {
+    throw fail(
+      'Could not save this locale against the original entry. Save the source entry first.',
+      500,
+    );
+  }
+
+  if (saved.locale && saved.locale !== locale) {
+    throw fail(
+      `Strapi saved the translation on locale "${saved.locale}" instead of "${locale}".`,
+      500,
+    );
+  }
+
+  if (saved.documentId === documentId) return saved;
+
+  strapi.log.warn(
+    `[ai-assistant] Relinking ${uid} locale ${locale} from ${saved.documentId} to ${documentId}`,
+  );
+
+  await strapi.db.query(uid).update({
+    where: { id: saved.id },
+    data: { documentId },
+  });
+
+  const linked = await strapi.db.query(uid).findOne({
+    where: { id: saved.id },
+    select: ['id', 'documentId', 'locale'],
+  });
+
+  if (linked?.documentId !== documentId) {
+    throw fail(
+      'The translation was saved as a new entry instead of a linked locale.',
+      500,
+    );
+  }
+
+  return { ...saved, documentId };
+}
+
 export default ({ strapi }) => ({
-  async run({ uid, documentId, sourceLocale, targets, values, provider, model }) {
+  async run({ uid, documentId: rawDocumentId, sourceLocale, targets, values, provider, model }) {
     const settings = await strapi.plugin('ai-assistant').service('settings').read();
     const resolved = resolveUid(uid, settings.contentTypes);
     const typeConfig = settings.contentTypes.find((item) => item.uid === resolved);
@@ -51,7 +155,9 @@ export default ({ strapi }) => ({
     if (!isLocalizedType(strapi, contentType)) {
       throw fail('This content type is not localized.');
     }
-    if (!asString(documentId)) {
+
+    const documentId = await resolveDocumentId(strapi, typeConfig.uid, rawDocumentId);
+    if (!documentId) {
       throw fail('Save this entry first, then translate it.');
     }
     if (!settings.provider) {
@@ -127,18 +233,13 @@ export default ({ strapi }) => ({
         }
       }
 
-      await strapi.documents(typeConfig.uid).update({
-        documentId,
-        locale: locale.code,
-        status: 'draft',
-        data,
-      });
+      await saveLinkedLocale(strapi, typeConfig.uid, documentId, locale.code, data);
 
       done.push({
         code: locale.code,
         name: locale.name,
         title,
-        path: `/content-manager/collection-types/${typeConfig.uid}/${documentId}?locale=${encodeURIComponent(locale.code)}`,
+        path: editorPath(typeConfig.uid, documentId, locale.code),
       });
     }
 
