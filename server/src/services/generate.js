@@ -265,7 +265,7 @@ function normalizeResult(action, raw, values, fields, extras = {}) {
 
 function needsSource(action, brief, values, sourceUrl, fields, document) {
   if (action === 'translate' || action === 'alt') return false;
-  if (document?.content || document?.data) return false;
+  if (document?.content || document?.data || document?.buffer) return false;
   if (action === 'fromUrl') return !asString(sourceUrl);
   if (asString(brief) || asString(sourceUrl)) return false;
   return !fields.some((field) => textAt(values, field.path));

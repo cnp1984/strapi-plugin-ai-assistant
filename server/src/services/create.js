@@ -76,7 +76,9 @@ export default ({ strapi }) => ({
 
     const notes = asString(brief);
     const url = asString(sourceUrl) || (looksLikeUrl(notes) ? notes : '');
-    const hasDocument = Boolean(document?.content || document?.data);
+    const hasDocument = Boolean(
+      document?.content || document?.data || document?.buffer,
+    );
     if (!notes && !url && !hasDocument) {
       throw fail('Add a title, a short brief, a public URL, or a document.');
     }

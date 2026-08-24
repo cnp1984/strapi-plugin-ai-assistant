@@ -90,7 +90,7 @@ export function SourceFields({
               Proofread - keep wording, fix typos
             </SingleSelectOption>
             <SingleSelectOption value="strict">
-              Strictkeep the document wording
+              Strict — keep the document wording
             </SingleSelectOption>
           </SingleSelect>
           <Field.Hint />

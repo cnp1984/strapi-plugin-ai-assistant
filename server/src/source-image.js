@@ -6,7 +6,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
-const {  parsePublicUrl, USER_AGENT  } = fetchUrl;
+const {  assertPublicUrl, USER_AGENT  } = fetchUrl;
 const {  getByPath  } = paths;
 
 const MIN_BYTES = 8_000;
@@ -188,7 +188,7 @@ async function fetchRemoteImage(rawUrl) {
   if (!href) return null;
   let url;
   try {
-    url = parsePublicUrl(href);
+    url = await assertPublicUrl(href);
   } catch {
     return null;
   }
@@ -208,7 +208,7 @@ async function fetchRemoteImage(rawUrl) {
     if (!response.ok) return null;
     if (response.url) {
       try {
-        parsePublicUrl(response.url);
+        await assertPublicUrl(response.url);
       } catch {
         return null;
       }

@@ -27,7 +27,7 @@ import {
   previewLines,
   typeConfig,
 } from '../utils/fields';
-import { readDocument } from '../utils/document';
+import { withDocument } from '../utils/document';
 import {
   parseChoice,
   rememberChoice,
@@ -138,18 +138,22 @@ function AssistantBody({ model, documentId, locale: localeProp }) {
     setLoadingAction(action);
     setError('');
     try {
-      const document = await readDocument(file);
-      const response = await post(`/${PLUGIN_ID}/generate`, {
-        action,
-        brief,
-        sourceUrl,
-        values,
-        uid: model,
-        fidelity,
-        document,
-        provider: llmProvider,
-        model: llmModel,
-      });
+      const response = await post(
+        `/${PLUGIN_ID}/generate`,
+        withDocument(
+          {
+            action,
+            brief,
+            sourceUrl,
+            values,
+            uid: model,
+            fidelity,
+            provider: llmProvider,
+            model: llmModel,
+          },
+          file,
+        ),
+      );
       const payload = response.data || response;
       if (payload?.error?.message) {
         throw new Error(payload.error.message);

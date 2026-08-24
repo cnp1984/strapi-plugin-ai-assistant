@@ -16,6 +16,14 @@
   ],
   "license": "MIT",
   "author": "Carlos <carlos@rigi.tech>",
+  "homepage": "https://github.com/cnp1984/strapi-plugin-ai-assistant",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cnp1984/strapi-plugin-ai-assistant.git"
+  },
+  "bugs": {
+    "url": "https://github.com/cnp1984/strapi-plugin-ai-assistant/issues"
+  },
   "type": "commonjs",
   "strapi": {
     "name": "ai-assistant",
@@ -58,7 +66,7 @@
     "@strapi/design-system": "^2.0.0",
     "@strapi/icons": "^2.0.0",
     "@strapi/sdk-plugin": "^6.0.0",
-    "@strapi/strapi": "^5.0.0",
+    "@strapi/strapi": "^5.13.0",
     "prettier": "^3.0.0",
     "react": "^18.0.0",
     "react-dom": "^18.0.0",
@@ -69,11 +77,14 @@
   "peerDependencies": {
     "@strapi/design-system": "^2.0.0",
     "@strapi/icons": "^2.0.0",
-    "@strapi/strapi": "^5.0.0",
+    "@strapi/strapi": "^5.13.0",
     "react": "^18.0.0",
     "react-dom": "^18.0.0",
     "react-router-dom": "^6.0.0",
     "styled-components": "^6.0.0"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.35.3"
   },
   "engines": {
     "node": ">=20.0.0 <=24.x.x",

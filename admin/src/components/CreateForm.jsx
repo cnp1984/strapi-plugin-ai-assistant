@@ -13,7 +13,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { PLUGIN_ID } from '../pluginId';
-import { readDocument } from '../utils/document';
+import { withDocument } from '../utils/document';
 import {
   parseChoice,
   rememberChoice,
@@ -90,16 +90,20 @@ export function CreateForm({ compact = false }) {
     setLoading(true);
     setError('');
     try {
-      const document = await readDocument(file);
-      const response = await post(`/${PLUGIN_ID}/create`, {
-        uid,
-        brief,
-        sourceUrl,
-        fidelity,
-        document,
-        provider,
-        model,
-      });
+      const response = await post(
+        `/${PLUGIN_ID}/create`,
+        withDocument(
+          {
+            uid,
+            brief,
+            sourceUrl,
+            fidelity,
+            provider,
+            model,
+          },
+          file,
+        ),
+      );
       const payload = response.data || response;
       if (payload?.error?.message) {
         throw new Error(payload.error.message);

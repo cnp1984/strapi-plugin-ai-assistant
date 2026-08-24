@@ -144,16 +144,14 @@ npm run verify
 
 ## Publish
 
-1. Push this repo to a public GitHub remote and set `repository` / `bugs` in `package.json`.
-2. Add a 160×160 (or 250–600 px) PNG/JPG logo for the Marketplace form.
-3. `npm login` and `npm publish --access public`.
-4. Submit the npm URL on the [Strapi Marketplace](https://market.strapi.io/) ([guidelines](https://community.strapi.io/help/market-guidelines)).
+1. Add a 160×160 (or 250–600 px) PNG/JPG logo for the Marketplace form.
+2. `npm login` and `npm publish --access public`.
+3. Submit the npm URL on the [Strapi Marketplace](https://market.strapi.io/) ([guidelines](https://community.strapi.io/help/market-guidelines)).
 
 ## Issues
 
-Open an issue on this repository. Include your Strapi version, the content-type UID, and whether the request used a URL, a document, or a brief.
+Open an issue at [github.com/cnp1984/strapi-plugin-ai-assistant/issues](https://github.com/cnp1984/strapi-plugin-ai-assistant/issues). Include your Strapi version, the content-type UID, and whether the request used a URL, a document, or a brief.
 
 ## License
 
 MIT
-# strapi-plugin-ai-assistant

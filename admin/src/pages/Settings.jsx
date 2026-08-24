@@ -38,14 +38,17 @@ function Card({ children }) {
 function DocumentParsingNote({ parsers }) {
   const items = parsers?.packages || [];
   const ready = Boolean(parsers?.ready);
-  const missing = items.filter((item) => !item.installed);
+  const missing = items.filter((item) => item.required !== false && !item.installed);
+  const sharp = items.find((item) => item.id === 'sharp');
 
   return (
     <Flex direction="column" alignItems="stretch" gap={2}>
       <Typography variant="delta">Document uploads</Typography>
       <Typography variant="pi" textColor="neutral600">
-        Word (.docx) and PDF are parsed with mammoth, jszip, pdf-parse, and
-        unpdf. Those packages ship with this plugin.
+        Word (.docx) and PDF text/images use mammoth, jszip, pdf-parse, and
+        unpdf (shipped with this plugin). Max 6 MB. Old .doc files are not
+        supported. PDF cover images also need sharp, which Strapi usually
+        already provides.
       </Typography>
       <Typography variant="pi" textColor={ready ? 'success600' : 'danger600'}>
         {ready
@@ -55,6 +58,13 @@ function DocumentParsingNote({ parsers }) {
               'mammoth, jszip, pdf-parse, unpdf'
             }. Reinstall the plugin dependencies and rebuild Strapi.`}
       </Typography>
+      {ready && sharp && !sharp.installed && (
+        <Typography variant="pi" textColor="neutral600">
+          sharp is not resolvable here. Text from PDFs still works; cover
+          images from PDFs may be skipped. Run npm install sharp in the Strapi
+          app if you need those images.
+        </Typography>
+      )}
     </Flex>
   );
 }
@@ -286,7 +296,9 @@ export default function SettingsPage() {
                 <Typography variant="delta">API keys</Typography>
                 <Typography variant="pi" textColor="neutral600">
                   You only need a key for the provider you selected. Keys are
-                  stored in Strapi and never shown in full after saving.
+                  encrypted with ENCRYPTION_KEY (or APP_KEYS) and never shown
+                  in full after saving. Rotating that secret makes saved keys
+                  unreadable.
                 </Typography>
 
                 {settings.providers.map((item) => {

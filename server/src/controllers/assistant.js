@@ -1,5 +1,7 @@
+import request from '../request';
 import sourceImage from '../source-image';
 
+const {  parseAssistantBody  } = request;
 const {  publicSource  } = sourceImage;
 
 function fail(ctx, error) {
@@ -26,7 +28,7 @@ export default ({ strapi }) => ({
 
   async create(ctx) {
     const { uid, kind, brief, sourceUrl, document, fidelity, provider, model } =
-      ctx.request.body || {};
+      parseAssistantBody(ctx);
     try {
       ctx.body = await strapi.plugin('ai-assistant').service('create').run({
         uid,
@@ -74,7 +76,7 @@ export default ({ strapi }) => ({
       uid,
       document,
       fidelity,
-    } = ctx.request.body || {};
+    } = parseAssistantBody(ctx);
     try {
       const generated = await strapi.plugin('ai-assistant').service('generate').run({
         action,

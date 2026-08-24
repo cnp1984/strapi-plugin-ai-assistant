@@ -2,10 +2,11 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 
 const PACKAGES = [
-  { id: 'mammoth', use: 'Word (.docx) text' },
-  { id: 'jszip', use: 'Word (.docx) images' },
-  { id: 'pdf-parse', use: 'PDF text' },
-  { id: 'unpdf', use: 'PDF images' },
+  { id: 'mammoth', use: 'Word (.docx) text', required: true },
+  { id: 'jszip', use: 'Word (.docx) images', required: true },
+  { id: 'pdf-parse', use: 'PDF text', required: true },
+  { id: 'unpdf', use: 'PDF images', required: true },
+  { id: 'sharp', use: 'PDF image encoding (JPEG)', required: false },
 ];
 
 function canResolve(name) {
@@ -22,8 +23,10 @@ function parserStatus() {
     ...item,
     installed: canResolve(item.id),
   }));
+  const required = items.filter((item) => item.required);
   return {
-    ready: items.every((item) => item.installed),
+    ready: required.every((item) => item.installed),
+    images: canResolve('unpdf') && canResolve('sharp'),
     packages: items,
   };
 }
