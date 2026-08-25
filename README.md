@@ -84,7 +84,7 @@ It skips relations, dynamic zones (except a required zone it can seed), password
 
 The plugin indexes **published** entries into a vector table in Strapi's own database and exposes `POST /api/ai-assistant/search`. A natural-language query is embedded and ranked by **cosine similarity** against those vectors.
 
-This is **not** keyword search (Meilisearch, Algolia, `contains`). Typos, SKUs, facets, and exact-string lookup are out of scope. No chat model reads the corpus and picks winners: ranking is embeddings + cosine only. The provider/model under **Settings → AI Assistant** (the one that drafts copy) is unused here.
+This is **not** Meilisearch/Algolia (typos, SKUs, facets). Ranking is embeddings + cosine. A **lexical fallback** still keeps an entry if the query (or every significant word) appears in the indexed text, so a short keyword like `transport` can hit an article about medical transport even when cosine is below the tolerance. Intent prefixes (`quiero buscar`, `search for`, …) are always stripped. **Rewrite query with AI** (off by default) produces two short phrases — the user’s language plus a second-language variant — and embeds both, so the index language does not have to match the query. Pass `locale` when the type is i18n; that locale is a hint for the second phrase, not a reason to drop the first. **Answer with AI** (off by default) then writes a short grounded paragraph from the top hits; it does not rerank.
 
 No external vector DB is required.
 
@@ -95,7 +95,9 @@ Open **Settings → AI Assistant → Search**:
 1. Turn on **Enable Search Assistant**. You need an OpenAI or Gemini API key. Anthropic has no embeddings API, so Claude cannot index or search.
 2. Pick the embedding **provider** and **model** (defaults: `text-embedding-3-small` for OpenAI, `gemini-embedding-001` for Gemini).
 3. Pick a **tolerance** (strict / normal / loose — cosine thresholds ~0.75 / 0.60 / 0.45). Weaker models often score unrelated dummy text around 0.6, so **Normal** can look noisy; **Strict** is safer until you have real copy.
-4. For each content type, tick **Enable for search** and untick fields you do not want indexed. Dynamic zones and repeatable components are one row each and cover every text field inside their blocks.
+4. Optionally turn on **Rewrite query with AI**. Requires a chat API key (OpenAI, Claude, or Gemini) on the main Settings page. Conversational queries become a short phrase in the user’s language plus a second-language variant; both are embedded. If the rewrite fails, search uses the stripped original. Leave it off for a direct embed of what the user typed.
+5. Optionally turn on **Answer with AI**. After ranking, the same chat model writes a short paragraph from the top hits, in the user’s language. Search results do not change. If the model fails or times out, the response has no `answer` field.
+6. For each content type, tick **Enable for search** and untick fields you do not want indexed. Dynamic zones and repeatable components are one row each and cover every text field inside their blocks.
 
 **Save before Reindex.** The queue uses the **saved** provider/model, not the unsaved dropdown. Wait until the page shows Idle.
 
@@ -113,7 +115,7 @@ The **same** saved embedding model embeds both the documents and the query. Open
 
 Text only: strings, rich text (Markdown, HTML, Blocks, TipTap), and text inside dynamic zones / components you left ticked. **Media, relations, and passwords are skipped** — images are not described or embedded.
 
-The `title` on each hit is the first non-empty top-level field among `title`, `name`, `headline`, `Title`, `Name`. A title nested in a component (for example `card.Title`) is indexed as body text if that component is included, but it will **not** fill `title` in the API response.
+Indexing **populates components and dynamic zones** (not media/relations). Nested titles such as `card.Title` are included in the chunk text and used as the hit `title`. Later chunks of a long article are prefixed with that title so it is not lost after the first split.
 
 ### Endpoint
 
@@ -132,7 +134,7 @@ Content-Type: application/json
 
 | Field | Required | Notes |
 | --- | --- | --- |
-| `query` | yes | Natural language. Embedded with the **saved** search model. |
+| `query` | yes | Natural language. Intent prefixes are stripped. If **Rewrite query with AI** is on, the chat model may shorten it before embedding. |
 | `uid` | no | Must be search-enabled. Omit to search all enabled types. |
 | `from` / `to` | no | Filter on the entry's `publishedAt`. |
 | `locale` | no | **Only for i18n types.** Chunks from types without Internationalization are stored with an empty locale. Sending `"locale": "en"` against those types returns **zero hits**. Omit `locale` unless the content type is localized. |
@@ -155,13 +157,21 @@ Response:
     }
   ],
   "threshold": 0.6,
-  "total": 3
+  "total": 3,
+  "query": "quiero buscar remote work",
+  "rewrittenQuery": "trabajo remoto",
+  "rewrittenQueryAlt": "remote work",
+  "answer": "The 2024 remote-work rules apply to employees who work from home more than three days a week."
 }
 ```
 
 - `results` — at most `limit` (capped at 50), one hit per document (best chunk).
 - `total` — how many documents passed the cosine threshold **before** the cap. If `total` is 80 and `limit` is 10, you get 10 items; the rest are not listed and cannot be paged.
 - `threshold` — the tolerance in effect.
+- `query` — the string the client sent.
+- `rewrittenQuery` — primary phrase that was embedded (after strip and optional LLM rewrite). Same as `query` when nothing changed.
+- `rewrittenQueryAlt` — optional second-language phrase, also embedded. Omitted when unused.
+- `answer` — optional short paragraph grounded in the top hits. Present only when **Answer with AI** is on and the chat model succeeded.
 - Only **published** entries from search-enabled types.
 
 Errors: **400** (bad input / search disabled / type not enabled), **429** (rate limit — 30 req/min per token or IP), **503** (index table empty — run Reindex). An empty `results` array with `total: 0` means the table has chunks but none matched the filters, model tag, or threshold — not that search is “down”.
@@ -174,7 +184,7 @@ The route is registered as **content-api** with **`auth: false`**: it is callabl
 
 1. On publish/update of an enabled type, the plugin extracts the ticked text fields, splits them into ~1.8k-character chunks with a small overlap, and embeds each chunk with the saved embedding model.
 2. Vectors live in `plugin::ai-assistant.search-chunk` (hidden — not in Content Manager or the Content-Type Builder), tagged with `provider:model`.
-3. On search, the query is embedded with that same model. SQL keeps chunks whose `embeddingModel` matches and that pass `uid` / date / locale filters. Survivors are ranked by cosine similarity and hydrated into full published entries.
+3. On search, intent prefixes are stripped. If **Rewrite query with AI** is on, the chat model may return a short phrase in the user’s language and a second-language variant (on failure, the stripped original is used). Unique phrases are embedded with the saved embedding model. SQL keeps chunks whose `embeddingModel` matches and that pass `uid` / date / locale filters. Survivors are ranked by the best cosine across those phrases. Chunks whose text already contains a phrase are kept even when cosine is below the tolerance, then hydrated into full published entries (components populated). If **Answer with AI** is on, the chat model writes a short paragraph from the top ranked chunks; ranking is unchanged.
 
 Unpublish/delete removes those chunks. Turning off a content type or the global toggle purges its chunks. Changing the embedding model reindexes everything.
 

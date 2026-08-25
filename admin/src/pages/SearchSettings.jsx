@@ -46,6 +46,8 @@ export default function SearchSettingsPage() {
   const [embeddingProvider, setEmbeddingProvider] = useState('');
   const [embeddingModel, setEmbeddingModel] = useState('');
   const [tolerance, setTolerance] = useState('normal');
+  const [rewriteQuery, setRewriteQuery] = useState(false);
+  const [answerQuery, setAnswerQuery] = useState(false);
   const [contentTypes, setContentTypes] = useState([]);
   const [status, setStatus] = useState(null);
   const [error, setError] = useState('');
@@ -59,6 +61,8 @@ export default function SearchSettingsPage() {
     setEmbeddingProvider(next?.search?.embeddingProvider || '');
     setEmbeddingModel(next?.search?.embeddingModel || '');
     setTolerance(next?.search?.tolerance || 'normal');
+    setRewriteQuery(Boolean(next?.search?.rewriteQuery));
+    setAnswerQuery(Boolean(next?.search?.answerQuery));
     setContentTypes(next?.contentTypes || []);
     setStatus(next?.searchStatus || null);
   }, []);
@@ -129,6 +133,8 @@ export default function SearchSettingsPage() {
           embeddingProvider,
           embeddingModel,
           tolerance,
+          rewriteQuery,
+          answerQuery,
         },
         contentTypes: contentTypes.map((item) => ({
           uid: item.uid,
@@ -173,6 +179,8 @@ export default function SearchSettingsPage() {
   };
 
   const canEnable = supportedProviders.length > 0;
+  const canRewrite = Boolean(settings?.search?.canRewrite);
+  const canAnswer = Boolean(settings?.search?.canAnswer);
 
   return (
     <Page.Main>
@@ -273,6 +281,46 @@ export default function SearchSettingsPage() {
                     </SingleSelect>
                   </Field.Root>
                 </Flex>
+
+                <Field.Root>
+                  <Flex gap={3} alignItems="center">
+                    <Toggle
+                      checked={rewriteQuery}
+                      onChange={() => setRewriteQuery((value) => !value)}
+                      disabled={!canRewrite}
+                      onLabel="On"
+                      offLabel="Off"
+                    />
+                    <Flex direction="column" alignItems="stretch" gap={1}>
+                      <Typography>Rewrite query with AI</Typography>
+                      <Typography variant="pi" textColor="neutral600">
+                        {canRewrite
+                          ? 'Uses the chat model from Settings → AI Assistant to turn “I want to search for…” into a short phrase in the user’s language plus a second-language variant. Both are embedded. Off = embed the query as typed (after stripping obvious intent prefixes). Does not reindex.'
+                          : 'Add an OpenAI, Claude, or Gemini key in Settings → AI Assistant first.'}
+                      </Typography>
+                    </Flex>
+                  </Flex>
+                </Field.Root>
+
+                <Field.Root>
+                  <Flex gap={3} alignItems="center">
+                    <Toggle
+                      checked={answerQuery}
+                      onChange={() => setAnswerQuery((value) => !value)}
+                      disabled={!canAnswer}
+                      onLabel="On"
+                      offLabel="Off"
+                    />
+                    <Flex direction="column" alignItems="stretch" gap={1}>
+                      <Typography>Answer with AI</Typography>
+                      <Typography variant="pi" textColor="neutral600">
+                        {canAnswer
+                          ? 'Uses the chat model from Settings → AI Assistant to write a short paragraph from the top search hits, in the user’s language. Ranking stays the same. Off = results only. Does not reindex.'
+                          : 'Add an OpenAI, Claude, or Gemini key in Settings → AI Assistant first.'}
+                      </Typography>
+                    </Flex>
+                  </Flex>
+                </Field.Root>
 
                 <Divider />
 

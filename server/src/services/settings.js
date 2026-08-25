@@ -111,6 +111,8 @@ function readSearch(saved, keys) {
     embeddingProvider: provider,
     embeddingModel: model,
     tolerance,
+    rewriteQuery: Boolean(source.rewriteQuery),
+    answerQuery: Boolean(source.answerQuery),
   };
 }
 
@@ -128,7 +130,21 @@ function normalizeSearchInput(input, currentSearch, keys) {
     : '';
   const toleranceInput = asString(input?.tolerance) || currentSearch.tolerance;
   const tolerance = TOLERANCE_LEVELS.includes(toleranceInput) ? toleranceInput : 'normal';
-  return { enabled, embeddingProvider: provider, embeddingModel: model, tolerance };
+  const rewriteQuery = Boolean(input?.rewriteQuery ?? currentSearch.rewriteQuery);
+  const answerQuery = Boolean(input?.answerQuery ?? currentSearch.answerQuery);
+  if ((rewriteQuery || answerQuery) && !configuredProviders(keys).length) {
+    throw new Error(
+      'Rewrite query with AI and Answer with AI need a chat API key (OpenAI, Claude, or Gemini) in Settings → AI Assistant.',
+    );
+  }
+  return {
+    enabled,
+    embeddingProvider: provider,
+    embeddingModel: model,
+    tolerance,
+    rewriteQuery,
+    answerQuery,
+  };
 }
 
 function publicSettings(saved) {
@@ -162,6 +178,8 @@ function publicSettings(saved) {
     search: {
       ...search,
       thresholds: TOLERANCE_THRESHOLDS,
+      canRewrite: configuredProviders(keys).length > 0,
+      canAnswer: configuredProviders(keys).length > 0,
       supportsEmbeddings: EMBEDDING_PROVIDER_IDS.filter((id) => {
         const spec = PROVIDERS[id];
         return Boolean(keys[id] || envValue(spec?.envKey || ''));
@@ -223,10 +241,17 @@ export default ({ strapi }) => ({
         };
       }
     }
+    const chatProvider = resolveProvider(
+      saved?.provider || envValue('AI_ASSISTANT_PROVIDER'),
+      keys,
+    );
+    const chatModel = chatProvider ? resolveModel(chatProvider, saved?.model) : '';
     return {
       ...search,
       threshold: TOLERANCE_THRESHOLDS[search.tolerance] ?? 0.6,
       contentTypes: enabledTypes,
+      chatProvider: chatProvider || '',
+      chatModel,
     };
   },
 

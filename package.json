@@ -1,6 +1,6 @@
 {
   "name": "strapi-plugin-ai-assistant",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Draft, rewrite, translate, and SEO-assist Strapi content with OpenAI, Claude, or Gemini.",
   "keywords": [
     "strapi",

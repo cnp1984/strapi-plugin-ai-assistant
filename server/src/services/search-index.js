@@ -1,7 +1,9 @@
 import searchTextMod from '../search-text';
+import searchInventoryMod from '../search-inventory';
 import searchCT, { SEARCH_CHUNK_UID } from '../search-content-types';
 
 const { chunkText } = searchTextMod;
+const { buildIndexPopulate } = searchInventoryMod;
 
 const CHUNK_UID = SEARCH_CHUNK_UID;
 const PAGE_SIZE = 50;
@@ -41,6 +43,8 @@ async function fetchEntry(strapi, uid, documentId, locale) {
   try {
     const params = { documentId, status: 'published' };
     if (locale) params.locale = locale;
+    const populate = buildIndexPopulate(strapi, strapi.contentTypes[uid]);
+    if (populate) params.populate = populate;
     return await strapi.documents(uid).findOne(params);
   } catch (error) {
     strapi.log.warn(
@@ -48,6 +52,15 @@ async function fetchEntry(strapi, uid, documentId, locale) {
     );
     return null;
   }
+}
+
+function prefixChunksWithTitle(title, chunks) {
+  const label = String(title || '').trim();
+  if (!label) return chunks;
+  const needle = label.toLowerCase();
+  return chunks.map((chunk) =>
+    String(chunk).toLowerCase().includes(needle) ? chunk : `${label}\n\n${chunk}`,
+  );
 }
 
 async function deleteChunksBy(strapi, filters) {
@@ -97,11 +110,14 @@ async function indexOneEntry({
     return { indexed: 0, skipped: true };
   }
 
-  const chunks = chunkText(text, { size: 1800, overlap: 200 });
+  const title = extractor.pickTitle(entry);
+  const chunks = prefixChunksWithTitle(
+    title,
+    chunkText(text, { size: 1800, overlap: 200 }),
+  );
   if (!chunks.length) return { indexed: 0, skipped: true };
 
   const vectors = await embedder.embed({ provider, model, texts: chunks });
-  const title = extractor.pickTitle(entry);
   const slug = extractor.pickSlug(strapi, contentType, entry);
   const publishedAt = entry.publishedAt || entry.updatedAt || entry.createdAt || null;
 

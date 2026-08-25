@@ -15,6 +15,7 @@ function humanize(name) {
 }
 
 function componentAllText(strapi, componentUid, values, out = []) {
+  if (componentUid === 'shared.section-settings') return out;
   const component = strapi.components[componentUid];
   const attrs = component?.attributes || {};
   for (const [name, attr] of Object.entries(attrs)) {
@@ -85,11 +86,25 @@ function extractEntryText({ strapi, contentType, entry, searchExcluded }) {
   return sections.join('\n\n');
 }
 
-function pickTitle(entry) {
-  const candidates = ['title', 'name', 'headline', 'Title', 'Name'];
-  for (const key of candidates) {
-    const value = entry?.[key];
+const TITLE_KEYS = new Set(['title', 'name', 'headline', 'heading', 'tittle']);
+
+function titleFromKeys(obj) {
+  if (!obj || typeof obj !== 'object') return '';
+  for (const [key, value] of Object.entries(obj)) {
+    if (!TITLE_KEYS.has(String(key).toLowerCase())) continue;
     if (typeof value === 'string' && value.trim()) return value.trim();
+  }
+  return '';
+}
+
+function pickTitle(entry) {
+  const fromRoot = titleFromKeys(entry);
+  if (fromRoot) return fromRoot;
+  for (const [key, value] of Object.entries(entry || {})) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
+    if (/^seo$/i.test(key)) continue;
+    const nested = titleFromKeys(value);
+    if (nested) return nested;
   }
   return '';
 }

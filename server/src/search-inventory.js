@@ -198,9 +198,40 @@ function normalizeStoredSearch(strapi, stored, incoming) {
   };
 }
 
+function populateFromAttributes(strapi, attributes, depth = 0) {
+  const populate = {};
+  if (!attributes || depth > 5) return populate;
+  for (const [name, attr] of Object.entries(attributes)) {
+    if (!attr) continue;
+    if (attr.type === 'media' || attr.type === 'relation' || attr.type === 'password') {
+      continue;
+    }
+    if (attr.type === 'component') {
+      const nested = strapi.components[attr.component];
+      const inner = populateFromAttributes(strapi, nested?.attributes, depth + 1);
+      populate[name] = Object.keys(inner).length ? { populate: inner } : true;
+    } else if (attr.type === 'dynamiczone') {
+      const on = {};
+      for (const uid of attr.components || []) {
+        const nested = strapi.components[uid];
+        const inner = populateFromAttributes(strapi, nested?.attributes, depth + 1);
+        on[uid] = Object.keys(inner).length ? { populate: inner } : true;
+      }
+      populate[name] = { on };
+    }
+  }
+  return populate;
+}
+
+function buildIndexPopulate(strapi, contentType) {
+  const populate = populateFromAttributes(strapi, contentType?.attributes);
+  return Object.keys(populate).length ? populate : undefined;
+}
+
 export default {
   indexableInventory,
   buildSearchFields,
   normalizeStoredSearch,
   defaultExcluded,
+  buildIndexPopulate,
 };
