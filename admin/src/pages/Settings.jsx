@@ -162,6 +162,10 @@ export default function SettingsPage() {
           excluded: (item.fields || [])
             .filter((field) => !field.included)
             .map((field) => field.path),
+          searchEnabled: Boolean(item.searchEnabled),
+          searchExcluded: (item.searchFields || [])
+            .filter((field) => !field.included)
+            .map((field) => field.path),
         })),
       });
       applySettings(response.data || response);

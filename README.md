@@ -80,6 +80,104 @@ From the Content Manager side panel, **Create with AI** in the menu, or the home
 
 It skips relations, dynamic zones (except a required zone it can seed), passwords, and most custom fields it does not understand. TipTap JSON, Strapi Blocks, and HTML rich text are all supported.
 
+## Search Assistant (semantic search)
+
+The plugin indexes **published** entries into a vector table in Strapi's own database and exposes `POST /api/ai-assistant/search`. A natural-language query is embedded and ranked by **cosine similarity** against those vectors.
+
+This is **not** keyword search (Meilisearch, Algolia, `contains`). Typos, SKUs, facets, and exact-string lookup are out of scope. No chat model reads the corpus and picks winners: ranking is embeddings + cosine only. The provider/model under **Settings → AI Assistant** (the one that drafts copy) is unused here.
+
+No external vector DB is required.
+
+### Enable
+
+Open **Settings → AI Assistant → Search**:
+
+1. Turn on **Enable Search Assistant**. You need an OpenAI or Gemini API key. Anthropic has no embeddings API, so Claude cannot index or search.
+2. Pick the embedding **provider** and **model** (defaults: `text-embedding-3-small` for OpenAI, `gemini-embedding-001` for Gemini).
+3. Pick a **tolerance** (strict / normal / loose — cosine thresholds ~0.75 / 0.60 / 0.45). Weaker models often score unrelated dummy text around 0.6, so **Normal** can look noisy; **Strict** is safer until you have real copy.
+4. For each content type, tick **Enable for search** and untick fields you do not want indexed. Dynamic zones and repeatable components are one row each and cover every text field inside their blocks.
+
+**Save before Reindex.** The queue uses the **saved** provider/model, not the unsaved dropdown. Wait until the page shows Idle.
+
+Indexing runs in the background. You can re-index one type or everything.
+
+### One embedding space
+
+The **same** saved embedding model embeds both the documents and the query. OpenAI and Gemini vectors are not comparable.
+
+- Do not switch provider in the UI and search without saving and reindexing.
+- After a model change, leftover chunks from the previous `provider:model` are ignored. Search against an empty matching set returns `{ "results": [], "total": 0 }` (not 503, unless the whole table is empty).
+- Changing the saved model triggers a full reindex. Finish that job before querying.
+
+### What is indexed
+
+Text only: strings, rich text (Markdown, HTML, Blocks, TipTap), and text inside dynamic zones / components you left ticked. **Media, relations, and passwords are skipped** — images are not described or embedded.
+
+The `title` on each hit is the first non-empty top-level field among `title`, `name`, `headline`, `Title`, `Name`. A title nested in a component (for example `card.Title`) is indexed as body text if that component is included, but it will **not** fill `title` in the API response.
+
+### Endpoint
+
+```
+POST /api/ai-assistant/search
+Content-Type: application/json
+
+{
+  "query": "remote work regulation in 2024",
+  "uid": "api::article.article",
+  "from": "2024-01-01",
+  "to": "2024-12-31",
+  "limit": 10
+}
+```
+
+| Field | Required | Notes |
+| --- | --- | --- |
+| `query` | yes | Natural language. Embedded with the **saved** search model. |
+| `uid` | no | Must be search-enabled. Omit to search all enabled types. |
+| `from` / `to` | no | Filter on the entry's `publishedAt`. |
+| `locale` | no | **Only for i18n types.** Chunks from types without Internationalization are stored with an empty locale. Sending `"locale": "en"` against those types returns **zero hits**. Omit `locale` unless the content type is localized. |
+| `limit` | no | Number of **results** to return. Default **10**, hard cap **50**. There is no pagination (`offset` / cursor). |
+
+Response:
+
+```json
+{
+  "results": [
+    {
+      "uid": "api::article.article",
+      "documentId": "…",
+      "locale": "en",
+      "slug": "remote-work-2024",
+      "title": "Remote work rules updated in 2024",
+      "publishedAt": "2024-03-12T…",
+      "score": 0.78,
+      "entry": { }
+    }
+  ],
+  "threshold": 0.6,
+  "total": 3
+}
+```
+
+- `results` — at most `limit` (capped at 50), one hit per document (best chunk).
+- `total` — how many documents passed the cosine threshold **before** the cap. If `total` is 80 and `limit` is 10, you get 10 items; the rest are not listed and cannot be paged.
+- `threshold` — the tolerance in effect.
+- Only **published** entries from search-enabled types.
+
+Errors: **400** (bad input / search disabled / type not enabled), **429** (rate limit — 30 req/min per token or IP), **503** (index table empty — run Reindex). An empty `results` array with `total: 0` means the table has chunks but none matched the filters, model tag, or threshold — not that search is “down”.
+
+### Auth
+
+The route is registered as **content-api** with **`auth: false`**: it is callable without an API token. Rate limiting still applies. Tighten this in your app (API tokens, Users & Permissions, or a proxy) if the index should not be public.
+
+### How it works
+
+1. On publish/update of an enabled type, the plugin extracts the ticked text fields, splits them into ~1.8k-character chunks with a small overlap, and embeds each chunk with the saved embedding model.
+2. Vectors live in `plugin::ai-assistant.search-chunk` (hidden — not in Content Manager or the Content-Type Builder), tagged with `provider:model`.
+3. On search, the query is embedded with that same model. SQL keeps chunks whose `embeddingModel` matches and that pass `uid` / date / locale filters. Survivors are ranked by cosine similarity and hydrated into full published entries.
+
+Unpublish/delete removes those chunks. Turning off a content type or the global toggle purges its chunks. Changing the embedding model reindexes everything.
+
 ## Document uploads
 
 Word and PDF parsing ship with the plugin. Uploads go to the server as multipart files (not JSON), up to **6 MB**. Extracted text is capped at about 12 000 characters.

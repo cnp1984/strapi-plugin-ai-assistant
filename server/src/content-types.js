@@ -308,7 +308,7 @@ function capabilities(contentType, inventory, fields, blockers) {
   };
 }
 
-function describeType(strapi, contentType, stored) {
+function describeType(strapi, contentType, stored, options = {}) {
   const rawFields = flattenAttributes(strapi, contentType.attributes);
   const fillable = rawFields.filter(isFillable);
   const excluded = new Set(
@@ -320,7 +320,7 @@ function describeType(strapi, contentType, stored) {
   const blockers = createBlockers(strapi, contentType, inventory);
   const enabled = stored ? Boolean(stored.enabled) : defaultEnabled(contentType, inventory, rawFields);
 
-  return {
+  const output = {
     uid: contentType.uid,
     label: contentType.info?.displayName || contentType.info?.singularName || contentType.uid,
     kind: contentType.kind,
@@ -332,9 +332,19 @@ function describeType(strapi, contentType, stored) {
     capabilities: capabilities(contentType, inventory, rawFields, blockers),
     createBlockers: blockers,
   };
+
+  if (typeof options.buildSearchFields === 'function') {
+    const search = options.buildSearchFields(strapi, contentType, stored);
+    output.searchEnabled = stored
+      ? Boolean(stored.searchEnabled)
+      : false;
+    output.searchFields = search.searchFields;
+  }
+
+  return output;
 }
 
-function catalog(strapi, saved = {}) {
+function catalog(strapi, saved = {}, options = {}) {
   const stored =
     saved.contentTypes && typeof saved.contentTypes === 'object'
       ? saved.contentTypes
@@ -342,7 +352,9 @@ function catalog(strapi, saved = {}) {
 
   return Object.values(strapi.contentTypes)
     .filter(isUserType)
-    .map((contentType) => describeType(strapi, contentType, stored[contentType.uid]))
+    .map((contentType) =>
+      describeType(strapi, contentType, stored[contentType.uid], options),
+    )
     .sort((left, right) => left.label.localeCompare(right.label));
 }
 
@@ -668,25 +680,37 @@ function buildCreateData(strapi, typeConfig, result, extras = {}, options = {}) 
   return data;
 }
 
-function normalizeStoredTypes(input, strapi) {
+function normalizeStoredTypes(input, strapi, options = {}) {
   if (!input) return undefined;
   const items = Array.isArray(input)
     ? input
     : Object.entries(input).map(([uid, value]) => ({ uid, ...value }));
   const stored = {};
+  const searchInventory = options.searchInventory;
   for (const item of items) {
     if (!item?.uid || !strapi.contentTypes[item.uid]) continue;
+    const contentType = strapi.contentTypes[item.uid];
     const allowed = new Set(
-      flattenAttributes(strapi, strapi.contentTypes[item.uid].attributes)
+      flattenAttributes(strapi, contentType.attributes)
         .filter(isFillable)
         .map((field) => field.path),
     );
-    stored[item.uid] = {
+    const entry = {
       enabled: Boolean(item.enabled),
       excluded: (Array.isArray(item.excluded) ? item.excluded : []).filter((path) =>
         allowed.has(path),
       ),
     };
+    if (searchInventory) {
+      const inventory = searchInventory(strapi, contentType) || [];
+      const searchAllowed = new Set(inventory.map((field) => field.path));
+      const rawSearch = Array.isArray(item.searchExcluded)
+        ? item.searchExcluded
+        : [];
+      entry.searchEnabled = Boolean(item.searchEnabled);
+      entry.searchExcluded = rawSearch.filter((path) => searchAllowed.has(path));
+    }
+    stored[item.uid] = entry;
   }
   return stored;
 }

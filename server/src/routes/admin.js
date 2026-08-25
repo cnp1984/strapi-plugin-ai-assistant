@@ -41,5 +41,17 @@ export default {
       handler: 'assistant.create',
       config: { policies: policies(['plugin::ai-assistant.use']) },
     },
+    {
+      method: 'GET',
+      path: '/search/status',
+      handler: 'assistant.searchStatus',
+      config: { policies: policies(['plugin::ai-assistant.use']) },
+    },
+    {
+      method: 'POST',
+      path: '/search/reindex',
+      handler: 'assistant.searchReindex',
+      config: { policies: policies(['plugin::ai-assistant.settings.update']) },
+    },
   ],
 };

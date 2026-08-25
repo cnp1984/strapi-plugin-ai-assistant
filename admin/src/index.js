@@ -58,6 +58,16 @@ export default {
           permissions: [{ action: 'plugin::ai-assistant.settings.update' }],
           Component: () => import('./pages/Settings'),
         },
+        {
+          id: 'search',
+          intlLabel: {
+            id: `${PLUGIN_ID}.settings.search`,
+            defaultMessage: 'Search',
+          },
+          to: `/settings/${PLUGIN_ID}/search`,
+          permissions: [{ action: 'plugin::ai-assistant.settings.update' }],
+          Component: () => import('./pages/SearchSettings'),
+        },
       ],
     );
   },

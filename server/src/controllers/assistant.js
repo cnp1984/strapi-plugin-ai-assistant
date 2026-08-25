@@ -4,6 +4,20 @@ import sourceImage from '../source-image';
 const {  parseAssistantBody  } = request;
 const {  publicSource  } = sourceImage;
 
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX = 30;
+const rateBuckets = new Map();
+
+function rateLimit(key) {
+  const now = Date.now();
+  const bucket = rateBuckets.get(key) || [];
+  const fresh = bucket.filter((ts) => now - ts < RATE_WINDOW_MS);
+  if (fresh.length >= RATE_MAX) return false;
+  fresh.push(now);
+  rateBuckets.set(key, fresh);
+  return true;
+}
+
 function fail(ctx, error) {
   const status = error.status || 500;
   ctx.status = status;
@@ -100,5 +114,50 @@ export default ({ strapi }) => ({
       strapi.log.error('[ai-assistant] generate failed', error);
       fail(ctx, error);
     }
+  },
+
+  async search(ctx) {
+    const clientKey = ctx.state?.auth?.credentials?.id
+      ? `token:${ctx.state.auth.credentials.id}`
+      : `ip:${ctx.request.ip || 'unknown'}`;
+    if (!rateLimit(clientKey)) {
+      ctx.status = 429;
+      ctx.body = { error: { status: 429, message: 'Too many search requests' } };
+      return;
+    }
+    const body = ctx.request.body || {};
+    try {
+      const result = await strapi.plugin('ai-assistant').service('search').search({
+        query: body.query,
+        uid: body.uid,
+        from: body.from,
+        to: body.to,
+        locale: body.locale,
+        limit: body.limit,
+      });
+      ctx.body = result;
+    } catch (error) {
+      const status = error.status || 500;
+      if (status >= 500) strapi.log.error('[ai-assistant] search failed', error);
+      fail(ctx, error);
+    }
+  },
+
+  async searchStatus(ctx) {
+    ctx.body = await strapi
+      .plugin('ai-assistant')
+      .service('search-index')
+      .status();
+  },
+
+  async searchReindex(ctx) {
+    const uid = ctx.request.body?.uid;
+    const service = strapi.plugin('ai-assistant').service('search-index');
+    if (uid) {
+      service.reindexUid(uid);
+    } else {
+      service.reindexAll();
+    }
+    ctx.body = await service.status();
   },
 });
